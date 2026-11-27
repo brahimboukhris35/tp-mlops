@@ -60,7 +60,7 @@ jobs:
 
       # Vérifier le bon fonctionnement du projet avec les tests
       - name: Executer les tests
-        run: pytest tests/ -v
+        run: python -m pytest tests/ -v
 
       # Sauvegarder le modèle et les métriques comme artefacts
       - name: Sauvegarder les artefacts
