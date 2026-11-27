@@ -1,0 +1,29 @@
+
+# Définition des étapes du pipeline DVC
+stages:
+
+  # Étape d'entraînement du modèle
+  entrainement:
+
+    # Commande exécutée pour entraîner les modèles
+    cmd: python src/entrainer.py
+
+    # Fichiers nécessaires à l'exécution
+    deps:
+      - src/entrainer.py
+      - data/vins.csv
+
+    # Paramètres récupérés depuis params.yaml
+    params:
+      - modele
+      - entrainement
+
+    # Fichiers générés par cette étape
+    outs:
+      - modeles/modele_final.pkl
+      - modeles/run_id.txt
+
+    # Fichier contenant les métriques d'évaluation
+    metrics:
+      - metriques.json:
+          cache: false

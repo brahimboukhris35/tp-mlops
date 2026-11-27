@@ -1,0 +1,116 @@
+# Nom du workflow CI/CD/CT
+name: CI-CD-CT modele vins
+
+# Déclencheurs automatiques du workflow
+on:
+  # Déclencher le pipeline lors d'un push sur main ou master
+  push:
+    branches:
+      - main
+      - master
+    # Surveiller uniquement les fichiers importants du projet
+    paths:
+      - 'src/**'
+      - 'api/**'
+      - 'data/**'
+      - 'params.yaml'
+      - 'dvc.yaml'
+      - 'requirements.txt'
+
+  # Exécuter automatiquement le pipeline chaque lundi à 03h00 UTC
+  schedule:
+    - cron: '0 3 * * 1'
+
+  # Permettre le lancement manuel depuis GitHub
+  workflow_dispatch:
+
+# Définition des tâches du workflow
+jobs:
+
+  # Première tâche : entraînement et évaluation du modèle
+  entrainer-evaluer:
+    # Utiliser une machine virtuelle Ubuntu
+    runs-on: ubuntu-latest
+
+    steps:
+      # Récupérer le code source du dépôt GitHub
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      # Installer Python 3.11
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # Installer les bibliothèques nécessaires au projet
+      - name: Installer les dependances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # Exécuter le pipeline DVC pour réentraîner le modèle
+      - name: Executer le pipeline DVC
+        run: python -m dvc repro
+
+      # Comparer le nouveau modèle avec le modèle champion
+      # Le déploiement est refusé si la qualité est insuffisante
+      - name: Evaluer le nouveau modele
+        run: python src/evaluer.py
+
+      # Vérifier le bon fonctionnement du projet avec les tests
+      - name: Executer les tests
+        run: pytest tests/ -v
+
+      # Sauvegarder le modèle et les métriques comme artefacts
+      - name: Sauvegarder les artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: modele-et-metriques
+          path: |
+            modeles/modele_final.pkl
+            modeles/run_id.txt
+            metriques.json
+            dvc.lock
+
+  # Deuxième tâche : construction et publication de l'image Docker
+  livrer:
+    # Cette tâche commence uniquement si l'entraînement et les tests réussissent
+    needs: entrainer-evaluer
+
+    # Utiliser une machine virtuelle Ubuntu
+    runs-on: ubuntu-latest
+
+    # Autoriser la lecture du dépôt et la publication des packages
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      # Récupérer le code source
+      - name: Recuperer le code
+        uses: actions/checkout@v4
+
+      # Télécharger le modèle et les métriques produits précédemment
+      - name: Telecharger les artefacts
+        uses: actions/download-artifact@v4
+        with:
+          name: modele-et-metriques
+          path: .
+
+      # Se connecter au registre GitHub Container Registry
+      - name: Connexion au registre GitHub
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Construire l'image Docker et la publier sur GHCR
+      - name: Construire et publier l'image Docker
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: api/Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/api-modele-vins:latest
